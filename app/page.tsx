@@ -28,7 +28,7 @@ import type { OfflineWorkspaceData } from "./offline-store";
 type Sale = { id: string; invoice_no: string; customer_id?: string|null; customer_name: string; customer_phone?:string|null; total: number; subtotal?: number; discount?: number; tax?: number; received_amount?: number; items?: Item[]; payment_mode: string; created_at: string; offline_pending?: boolean };
 type Product = ProductRecord;
 type Customer = { id: string; name: string; phone: string; address?: string; gst_number?: string; outstanding: number };
-type Supplier = { id: string; name: string; phone: string; address: string };
+type Supplier = { id: string; name: string; phone: string; address: string; gst_number?: string | null };
 type Purchase = { id: string; supplier_name: string; total: number; created_at: string };
 type ShopMember = {
   user_id: string;
@@ -45,6 +45,8 @@ type AdminFormData = { full_name: string; email: string; mobile_number: string; 
 type AdminApiResult = { error?: string; members?: ShopMember[]; member?: ShopMember; emailChangePending?: boolean; passwordChanged?: boolean; deleted_user_id?: string };
 const money = (n: number) => `₹${(Number(n) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const roundMoney = (amount: number) => Math.round((Number(amount) + Number.EPSILON) * 100) / 100;
+const normalizeGstin = (value: string) => value.trim().replace(/\s+/g, "").toUpperCase();
+const gstinPattern = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const productQuantity = (items: Item[] | undefined, productId: string) =>
   (items ?? []).reduce(
     (quantity, item) =>
@@ -214,7 +216,9 @@ export default function Home() {
   const [modal, setModal] = useState("");
   const [filter, setFilter] = useState("");
   const [customerForm, setCustomerForm] = useState({ name: "", phone: "", address: "", gst_number: "" });
-  const [supplierForm, setSupplierForm] = useState({ name: "", phone: "", address: "" });
+  const [supplierForm, setSupplierForm] = useState({ name: "", phone: "", address: "", gst_number: "" });
+  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(null);
+  const [editingSupplierId, setEditingSupplierId] = useState<string | null>(null);
   const [purchaseForm, setPurchaseForm] = useState({ supplier_name: "", product_name: "", category: "Gold", purity: "22K", gross_weight: "", net_weight: "", total: "" });
   const [settings, setSettings] = useState({ phone: "", email: "", invoice_prefix: "NJ/26-27", gst: "23DDUPS1585J1ZT", tax: "3" });
 
@@ -634,6 +638,8 @@ export default function Home() {
     .join("|")}`;
   const canManageAdmins = shopRole === "owner" || shopPermissions.includes("admin-management");
   const canEditExistingSales = shopRole === "owner" || shopPermissions.includes("billing");
+  const canManageCustomers = shopRole === "owner" || shopPermissions.includes("customers");
+  const canManageSuppliers = shopRole === "owner" || shopPermissions.includes("suppliers");
   const visibleSections = sections.filter(item => shopRole === "owner" || shopPermissions.includes(permissionForSection[item.id]));
   const section = visibleSections.some(item => item.id === routeSection) ? routeSection : visibleSections[0]?.id ?? routeSection;
   const currentSectionLabel = sections.find(item => item.id === section)?.label ?? "Dashboard";
@@ -663,7 +669,6 @@ export default function Home() {
       ...new Set([...current, ...operationIds]),
     ]);
   }, []);
-  const query = (table: string, payload: Record<string, unknown>) => db ? db.from(table).insert(payload).select().single() : Promise.resolve({ data: null, error: null });
   const loadMoreSales = async () => {
     if (!db || loadingMoreSales || !hasMoreSales) return;
     setLoadingMoreSales(true);
@@ -1223,11 +1228,94 @@ export default function Home() {
   ]);
   const doPrint = (s?: Sale) => { if(s)setPrintSale(s);window.setTimeout(()=>window.print(),80); };
   const printDraft=()=>{if(!taxRateIsValid)return flash("Enter a GST rate between 0 and 100.");setPrintSale({id:editingSale?.id??"draft",invoice_no:editingSale?.invoice_no??`${settings.invoice_prefix}/DRAFT`,customer_id:customerId||null,customer_name:customer,customer_phone:phone,subtotal,discount:discountAmount,tax,total,received_amount:Math.min(Number(receivedAmount),total),payment_mode:payment,created_at:editingSale?.created_at??new Date().toISOString(),items:cart});window.setTimeout(()=>window.print(),80)};
+  const refreshCustomerList = async (): Promise<string | null> => {
+    if (!db) return "Cloud database is not configured.";
+    const { data, error } = await db.from("customers").select("*").order("name");
+    if (error) return error.message;
+    if (!data) return "Supabase returned no customer list.";
+    setCustomers(data as Customer[]);
+    return null;
+  };
+  const refreshSupplierList = async (): Promise<string | null> => {
+    if (!db) return "Cloud database is not configured.";
+    const { data, error } = await db.from("suppliers").select("*").order("name");
+    if (error) return error.message;
+    if (!data) return "Supabase returned no supplier list.";
+    setSuppliers(data as Supplier[]);
+    return null;
+  };
+  const openNewCustomer = () => {
+    setEditingCustomerId(null);
+    setCustomerForm({ name: "", phone: "", address: "", gst_number: "" });
+    setModal("customer");
+  };
+  const openEditCustomer = (record: Customer) => {
+    setEditingCustomerId(record.id);
+    setCustomerForm({
+      name: record.name,
+      phone: record.phone ?? "",
+      address: record.address ?? "",
+      gst_number: record.gst_number ?? "",
+    });
+    setModal("customer-edit");
+  };
+  const openNewSupplier = () => {
+    setEditingSupplierId(null);
+    setSupplierForm({ name: "", phone: "", address: "", gst_number: "" });
+    setModal("supplier");
+  };
+  const openEditSupplier = (record: Supplier) => {
+    setEditingSupplierId(record.id);
+    setSupplierForm({
+      name: record.name,
+      phone: record.phone ?? "",
+      address: record.address ?? "",
+      gst_number: record.gst_number ?? "",
+    });
+    setModal("supplier-edit");
+  };
   const addCustomer = async () => {
     const name = customerForm.name.trim();
-    if (!name) return flash("Enter customer name");
+    const gstNumber = normalizeGstin(customerForm.gst_number);
+    if (!name) return flash("Enter customer name.");
+    if (gstNumber && !gstinPattern.test(gstNumber)) {
+      return flash("Enter a valid 15-character GSTIN for the customer.");
+    }
+    if ((modal === "customer" || modal === "customer-edit") && !canManageCustomers) {
+      return flash("Customer management permission is required.");
+    }
+    if (modal === "customer-billing" && shopRole !== "owner" && !shopPermissions.includes("billing")) {
+      return flash("Billing permission is required to add a customer from billing.");
+    }
     if (!db || !authUserId || shopAccess !== "allowed") {
       return flash("A verified shop account is required before saving a customer.");
+    }
+    if (modal === "customer-edit" && editingCustomerId) {
+      if (!online) return flash("Customer editing needs an internet connection; no changes were saved.");
+      const { data, error } = await db.rpc("update_customer_profile", {
+        p_customer_id: editingCustomerId,
+        p_name: name,
+        p_phone: customerForm.phone.trim() || null,
+        p_address: customerForm.address.trim() || null,
+        p_gst_number: gstNumber || null,
+      });
+      if (error) return flash(`Could not update customer: ${error.message}`);
+      if (!data) return flash("Customer was not updated: Supabase returned no saved record.");
+      const updatedCustomer = { ...data, outstanding: Number(data.outstanding ?? 0) } as Customer;
+      setCustomers((current) => current.map((record) => record.id === updatedCustomer.id ? updatedCustomer : record));
+      if (customerId === updatedCustomer.id) {
+        setCustomer(updatedCustomer.name);
+        setPhone(updatedCustomer.phone ?? "");
+        setCustomerAddress(updatedCustomer.address ?? "");
+        setCustomerGst(updatedCustomer.gst_number ?? "");
+      }
+      setEditingCustomerId(null);
+      setModal("");
+      const refreshError = await refreshCustomerList();
+      flash(refreshError
+        ? `Customer updated, but the list could not be refreshed: ${refreshError}`
+        : "Customer updated successfully.");
+      return;
     }
     const operationKind =
       modal === "customer-billing"
@@ -1241,7 +1329,7 @@ export default function Home() {
           name,
           phone: customerForm.phone.trim(),
           address: customerForm.address.trim(),
-          gst_number: customerForm.gst_number.trim(),
+          gst_number: gstNumber,
           outstanding: 0,
         };
         const operation = createOfflineOperation(authUserId, operationKind, customerRecord);
@@ -1249,30 +1337,126 @@ export default function Home() {
         markOfflineOperationsApplied([operation.id]);
         setCustomers((current) => [customerRecord, ...current]);
         if(modal==="customer-billing"){setCustomerId(customerId);setCustomer(name);setPhone(customerRecord.phone);setCustomerAddress(customerRecord.address??"");setCustomerGst(customerRecord.gst_number??"");setCustomerQuery("")}
-        setModal(""); setCustomerForm({ name: "", phone: "", address: "", gst_number:"" }); flash("Customer saved on this device · pending sync");
+        setModal(""); setCustomerForm({ name: "", phone: "", address: "", gst_number: "" }); flash("Customer saved on this device · pending sync");
       } catch (error) {
         flash(`Customer was not saved offline: ${error instanceof Error ? error.message : "Local storage failed"}`);
       }
       return;
     }
+    const customerPayload = {
+      ...customerForm,
+      name,
+      phone: customerForm.phone.trim(),
+      address: customerForm.address.trim(),
+      gst_number: gstNumber || null,
+    };
     const result = modal === "customer-billing"
-      ? await db.rpc("create_billing_customer", { p_customer: { ...customerForm, name } })
-      : await db.from("customers").insert({ ...customerForm, name }).select().single();
+      ? await db.rpc("create_billing_customer", { p_customer: customerPayload })
+      : await db.from("customers").insert(customerPayload).select().single();
     const { data, error } = result;
     if (error) return flash(`Could not save customer: ${error.message}`);
     if (!data) return flash("Customer was not saved: Supabase returned no saved record.");
-    setCustomers(v => [{ ...data, outstanding: Number(data.outstanding ?? 0) } as Customer, ...v]);
+    const savedCustomer = { ...data, outstanding: Number(data.outstanding ?? 0) } as Customer;
+    setCustomers((current) => [savedCustomer, ...current.filter((record) => record.id !== savedCustomer.id)]);
     if(modal==="customer-billing"){setCustomerId(data.id);setCustomer(data.name);setPhone(data.phone??"");setCustomerAddress(data.address??"");setCustomerGst(data.gst_number??"");setCustomerQuery("");}
-    setModal(""); setCustomerForm({ name: "", phone: "", address: "", gst_number:"" }); flash("Customer saved and customer list refreshed");
+    setModal(""); setCustomerForm({ name: "", phone: "", address: "", gst_number: "" });
+    const refreshError = await refreshCustomerList();
+    flash(refreshError
+      ? `Customer saved, but the list could not be refreshed: ${refreshError}`
+      : "Customer saved and list refreshed.");
+  };
+  const deleteCustomer = async (record: Customer) => {
+    if (!canManageCustomers) return flash("Customer management permission is required.");
+    if (!db || !authUserId || shopAccess !== "allowed") {
+      return flash("A verified shop account is required before deleting a customer.");
+    }
+    if (!online) return flash("Customer deletion needs an internet connection; no changes were made.");
+    if (!window.confirm(`Delete customer "${record.name}"? Linked invoices or payment records prevent deletion.`)) return;
+    const { error } = await db.rpc("delete_customer_if_unlinked", { p_customer_id: record.id });
+    if (error) return flash(`Could not delete customer: ${error.message}`);
+    setCustomers((current) => current.filter((customerRecord) => customerRecord.id !== record.id));
+    if (customerId === record.id) {
+      setCustomerId("");
+      setCustomer("Walk-in Customer");
+      setPhone("");
+      setCustomerAddress("");
+      setCustomerGst("");
+    }
+    const refreshError = await refreshCustomerList();
+    flash(refreshError
+      ? `Customer deleted, but the list could not be refreshed: ${refreshError}`
+      : "Customer deleted successfully.");
   };
   const addSupplier = async () => {
-    if (!supplierForm.name) return flash("Enter supplier name");
-    if (!online) return flash("Supplier creation needs an internet connection and was not saved.");
-    const { data, error } = await query("suppliers", supplierForm);
-    if (!db) return flash("Cloud database is not configured. Supplier was not saved.");
+    const name = supplierForm.name.trim();
+    const gstNumber = normalizeGstin(supplierForm.gst_number);
+    if (!name) return flash("Enter supplier name.");
+    if (gstNumber && !gstinPattern.test(gstNumber)) {
+      return flash("Enter a valid 15-character GSTIN for the supplier.");
+    }
+    if (!canManageSuppliers) return flash("Supplier management permission is required.");
+    if (!db || !authUserId || shopAccess !== "allowed") {
+      return flash("A verified shop account is required before saving a supplier.");
+    }
+    if (!online) return flash("Supplier changes need an internet connection; no changes were saved.");
+    const supplierPayload = {
+      name,
+      phone: supplierForm.phone.trim(),
+      address: supplierForm.address.trim(),
+      gst_number: gstNumber || null,
+    };
+    if (modal === "supplier-edit" && editingSupplierId) {
+      const { data, error } = await db.rpc("update_supplier_profile", {
+        p_supplier_id: editingSupplierId,
+        p_name: supplierPayload.name,
+        p_phone: supplierPayload.phone || null,
+        p_address: supplierPayload.address || null,
+        p_gst_number: supplierPayload.gst_number,
+      });
+      if (error) return flash(`Could not update supplier: ${error.message}`);
+      if (!data) return flash("Supplier was not updated: Supabase returned no saved record.");
+      const updatedSupplier = data as Supplier;
+      const previousName = suppliers.find((record) => record.id === updatedSupplier.id)?.name;
+      setSuppliers((current) => current.map((record) => record.id === updatedSupplier.id ? updatedSupplier : record));
+      if (previousName && previousName !== updatedSupplier.name) {
+        setPurchases((current) => current.map((purchase) => purchase.supplier_name.trim().toLowerCase() === previousName.trim().toLowerCase()
+          ? { ...purchase, supplier_name: updatedSupplier.name }
+          : purchase));
+      }
+      setEditingSupplierId(null);
+      setModal("");
+      const refreshError = await refreshSupplierList();
+      flash(refreshError
+        ? `Supplier updated, but the list could not be refreshed: ${refreshError}`
+        : "Supplier updated successfully.");
+      return;
+    }
+    const { data, error } = await db.from("suppliers").insert(supplierPayload).select("*").single();
     if (error) return flash(`Could not save supplier: ${error.message}`);
     if (!data) return flash("Supplier was not saved: Supabase returned no saved record.");
-    setSuppliers(v => [{ ...data } as Supplier, ...v]); setModal(""); setSupplierForm({ name: "", phone: "", address: "" }); flash("Supplier saved");
+    const savedSupplier = data as Supplier;
+    setSuppliers((current) => [savedSupplier, ...current.filter((record) => record.id !== savedSupplier.id)]);
+    setModal("");
+    setSupplierForm({ name: "", phone: "", address: "", gst_number: "" });
+    const refreshError = await refreshSupplierList();
+    flash(refreshError
+      ? `Supplier saved, but the list could not be refreshed: ${refreshError}`
+      : "Supplier saved and list refreshed.");
+  };
+  const deleteSupplier = async (record: Supplier) => {
+    if (!canManageSuppliers) return flash("Supplier management permission is required.");
+    if (!db || !authUserId || shopAccess !== "allowed") {
+      return flash("A verified shop account is required before deleting a supplier.");
+    }
+    if (!online) return flash("Supplier deletion needs an internet connection; no changes were made.");
+    if (!window.confirm(`Delete supplier "${record.name}"? Linked purchase records prevent deletion.`)) return;
+    const { error } = await db.rpc("delete_supplier_if_unlinked", { p_supplier_id: record.id });
+    if (error) return flash(`Could not delete supplier: ${error.message}`);
+    setSuppliers((current) => current.filter((supplierRecord) => supplierRecord.id !== record.id));
+    const refreshError = await refreshSupplierList();
+    flash(refreshError
+      ? `Supplier deleted, but the list could not be refreshed: ${refreshError}`
+      : "Supplier deleted successfully.");
   };
   const savePurchase = async () => {
     if (!db || !authUserId || shopAccess !== "allowed") {
@@ -1574,8 +1758,8 @@ export default function Home() {
           onNotice={flash}
           onSessionExpired={revalidateAccess}
         />}
-        {section==="Customers"&&<section className="panel module-panel"><ModuleHead title="Customers" desc="Customer profiles and purchase relationships" action="＋ Add customer" onAction={()=>setModal("customer")}/><input className="search-input module-search" placeholder="⌕  Search customers" value={filter} onChange={e=>setFilter(e.target.value)}/><div className="table-wrap"><table><thead><tr><th>CUSTOMER</th><th>PHONE</th><th>INVOICES</th><th>LAST PURCHASE</th><th className="right">OUTSTANDING</th><th/></tr></thead><tbody>{customers.filter(c=>`${c.name} ${c.phone}`.toLowerCase().includes(filter.toLowerCase())).map(c=>{const cs=sales.filter(x=>x.customer_name===c.name);return <tr key={c.id}><td><span className="customer-initial">{c.name.slice(0,1)}</span><b>{c.name}</b></td><td>{c.phone||"—"}</td><td>{cs.length}</td><td>{cs[0]?new Date(cs[0].created_at).toLocaleDateString("en-IN"):"—"}</td><td className="right amount-cell">{money(c.outstanding||0)}</td><td/></tr>})}</tbody></table>{!customers.length&&<EmptyModule message="Keep customer contact details and purchase history here." action="Add a customer" onAction={()=>setModal("customer")}/>}</div></section>}
-        {section==="Suppliers"&&<section className="panel module-panel"><ModuleHead title="Suppliers" desc="Your jewellery and materials suppliers" action="＋ Add supplier" onAction={()=>setModal("supplier")}/><input className="search-input module-search" placeholder="⌕  Search suppliers" value={filter} onChange={e=>setFilter(e.target.value)}/><div className="table-wrap"><table><thead><tr><th>SUPPLIER</th><th>PHONE</th><th>ADDRESS</th><th>PURCHASES</th><th className="right">TOTAL PURCHASED</th></tr></thead><tbody>{suppliers.filter(s=>`${s.name} ${s.phone}`.toLowerCase().includes(filter.toLowerCase())).map(s=>{const ps=purchases.filter(p=>p.supplier_name===s.name);return <tr key={s.id}><td><b>{s.name}</b></td><td>{s.phone||"—"}</td><td>{s.address||"—"}</td><td>{ps.length}</td><td className="right amount-cell">{money(ps.reduce((a,p)=>a+Number(p.total),0))}</td></tr>})}</tbody></table>{!suppliers.length&&<EmptyModule message="Store supplier contacts for purchase entry." action="Add supplier" onAction={()=>setModal("supplier")}/>}</div></section>}
+        {section==="Customers"&&<section className="panel module-panel"><ModuleHead title="Customers" desc="Customer profiles and purchase relationships" action={canManageCustomers?"＋ Add customer":undefined} onAction={openNewCustomer}/><input className="search-input module-search" placeholder="⌕  Search customers" value={filter} onChange={e=>setFilter(e.target.value)}/><div className="table-wrap"><table><thead><tr><th>CUSTOMER</th><th>PHONE</th><th>GST NUMBER</th><th>ADDRESS</th><th>INVOICES</th><th>LAST PURCHASE</th><th className="right">OUTSTANDING</th>{canManageCustomers&&<th>ACTIONS</th>}</tr></thead><tbody>{customers.filter(c=>`${c.name} ${c.phone} ${c.gst_number??""} ${c.address??""}`.toLowerCase().includes(filter.toLowerCase())).map(c=>{const cs=sales.filter(x=>x.customer_id===c.id||(!x.customer_id&&x.customer_name===c.name));return <tr key={c.id}><td><span className="customer-initial">{c.name.slice(0,1)}</span><b>{c.name}</b></td><td>{c.phone||"—"}</td><td>{c.gst_number||"—"}</td><td>{c.address||"—"}</td><td>{cs.length}</td><td>{cs[0]?new Date(cs[0].created_at).toLocaleDateString("en-IN"):"—"}</td><td className="right amount-cell">{money(c.outstanding||0)}</td>{canManageCustomers&&<td className="admin-actions"><button className="text-btn" type="button" onClick={()=>openEditCustomer(c)}>Edit</button><button className="text-btn danger-text" type="button" onClick={()=>void deleteCustomer(c)}>Delete</button></td>}</tr>})}</tbody></table>{!customers.length&&<EmptyModule message="Keep customer contact details and purchase history here." action={canManageCustomers?"Add a customer":undefined} onAction={openNewCustomer}/>}</div></section>}
+        {section==="Suppliers"&&<section className="panel module-panel"><ModuleHead title="Suppliers" desc="Your jewellery and materials suppliers" action={canManageSuppliers?"＋ Add supplier":undefined} onAction={openNewSupplier}/><input className="search-input module-search" placeholder="⌕  Search suppliers" value={filter} onChange={e=>setFilter(e.target.value)}/><div className="table-wrap"><table><thead><tr><th>SUPPLIER</th><th>PHONE</th><th>GST NUMBER</th><th>ADDRESS</th><th>PURCHASES</th><th className="right">TOTAL PURCHASED</th>{canManageSuppliers&&<th>ACTIONS</th>}</tr></thead><tbody>{suppliers.filter(s=>`${s.name} ${s.phone} ${s.gst_number??""} ${s.address??""}`.toLowerCase().includes(filter.toLowerCase())).map(s=>{const ps=purchases.filter(p=>p.supplier_name===s.name);return <tr key={s.id}><td><b>{s.name}</b></td><td>{s.phone||"—"}</td><td>{s.gst_number||"—"}</td><td>{s.address||"—"}</td><td>{ps.length}</td><td className="right amount-cell">{money(ps.reduce((a,p)=>a+Number(p.total),0))}</td>{canManageSuppliers&&<td className="admin-actions"><button className="text-btn" type="button" onClick={()=>openEditSupplier(s)}>Edit</button><button className="text-btn danger-text" type="button" onClick={()=>void deleteSupplier(s)}>Delete</button></td>}</tr>})}</tbody></table>{!suppliers.length&&<EmptyModule message="Store supplier contacts for purchase entry." action={canManageSuppliers?"Add supplier":undefined} onAction={openNewSupplier}/>}</div></section>}
         {section==="Purchases"&&<section className="panel module-panel"><ModuleHead title="Purchases" desc="Goods received and stock acquisition history" action="＋ Record purchase" onAction={()=>setModal("purchase")}/><div className="table-wrap"><table><thead><tr><th>SUPPLIER</th><th>DATE</th><th>ITEMS</th><th className="right">PURCHASE TOTAL</th></tr></thead><tbody>{purchases.map(p=><tr key={p.id}><td><b>{p.supplier_name}</b></td><td>{new Date(p.created_at).toLocaleDateString("en-IN")}</td><td>{Array.isArray((p as Purchase&{items?:unknown[]}).items)?(p as Purchase&{items:unknown[]}).items.length:1} item</td><td className="right amount-cell">{money(p.total)}</td></tr>)}</tbody></table>{!purchases.length&&<EmptyModule message="Record goods received to track purchase costs." action="Record a purchase" onAction={()=>setModal("purchase")}/>}</div></section>}
         {section==="Reports"&&<><div className="metrics-grid"><Metric title="Gross sales" value={money(sales.reduce((a,s)=>a+Number(s.total),0))} change={`${sales.length} invoices`} sub="all recorded invoices" tone="up" icon="↗"/><Metric title="GST collected" value={money(sales.reduce((a,s)=>a+Number(s.tax||0),0))} change="Sales tax" sub="from saved invoices" tone="neutral" icon="▥"/><Metric title="Purchases" value={money(purchases.reduce((a,p)=>a+Number(p.total),0))} change={`${purchases.length} entries`} sub="recorded costs" tone="neutral" icon="↙"/><Metric title="Estimated margin" value={money(sales.reduce((a,s)=>a+Number(s.total),0)-purchases.reduce((a,p)=>a+Number(p.total),0))} change="Sales − purchases" sub="before operating costs" tone="warn" icon="◈"/></div><section className="panel module-panel"><ModuleHead title="Reports & exports" desc="Download operating data for your records"/><div className="report-cards"><ReportCard icon="↗" title="Sales report" desc="Invoices, payment modes and totals" action="Download CSV" onClick={()=>downloadCsv("sales-report.csv",["Invoice","Customer","Total","Payment","Date"],sales.map(s=>[s.invoice_no,s.customer_name,s.total,s.payment_mode,s.created_at]))}/><ReportCard icon="◇" title="Stock report" desc="Jewellery quantities, weights and prices" action="Download CSV" onClick={()=>downloadCsv("stock-report.csv",["Product","Category","Purity","Gross weight","Net weight","Quantity","Sale price"],activeProducts.map(p=>[p.name,p.category,p.purity,p.gross_weight,p.net_weight,p.stock_qty,p.sale_price]))}/><ReportCard icon="↙" title="Purchase report" desc="Supplier purchases and recorded costs" action="Download CSV" onClick={()=>downloadCsv("purchase-report.csv",["Supplier","Total","Date"],purchases.map(p=>[p.supplier_name,p.total,p.created_at]))}/></div></section></>}
         {section==="AdminManagement"&&<section className="panel module-panel admin-management-panel">
@@ -1680,13 +1864,14 @@ export default function Home() {
             <a className="migration-link" href="/supabase/migration-offline-operation-sync.sql" download>Download offline operation sync migration →</a>
             <a className="migration-link" href="/supabase/migration-edit-sales-archive-products.sql" download>Download invoice editing and product archive migration →</a>
             <a className="migration-link" href="/supabase/migration-offline-operation-receipts-repair.sql" download>Download offline receipt repair migration →</a>
+            <a className="migration-link" href="/supabase/migration-customer-supplier-management.sql" download>Download customer & supplier management migration →</a>
           </section>
         </div>}
       </div>
     </main>
-    {modal&&<div className="modal-backdrop" onClick={()=>setModal("")}><div className="modal" onClick={e=>e.stopPropagation()}><div className="modal-title"><div><h2>{modal==="customer"||modal==="customer-billing"?"Add customer":modal==="supplier"?"Add supplier":"Record a purchase"}</h2><p>Enter the details below to continue</p></div><button type="button" onClick={()=>setModal("")}>×</button></div>
-      {(modal==="customer"||modal==="customer-billing")&&<><label className="field-label">CUSTOMER NAME</label><input className="form-input" value={customerForm.name} onChange={e=>setCustomerForm({...customerForm,name:e.target.value})}/><label className="field-label">PHONE</label><input className="form-input" value={customerForm.phone} onChange={e=>setCustomerForm({...customerForm,phone:e.target.value})}/><label className="field-label">ADDRESS</label><input className="form-input" value={customerForm.address} onChange={e=>setCustomerForm({...customerForm,address:e.target.value})}/><label className="field-label">GST NUMBER</label><input className="form-input" value={customerForm.gst_number} onChange={e=>setCustomerForm({...customerForm,gst_number:e.target.value})}/><button className="primary-btn full-btn" onClick={addCustomer}>Save customer</button></>}
-      {modal==="supplier"&&<><label className="field-label">SUPPLIER NAME</label><input className="form-input" value={supplierForm.name} onChange={e=>setSupplierForm({...supplierForm,name:e.target.value})}/><label className="field-label">PHONE</label><input className="form-input" value={supplierForm.phone} onChange={e=>setSupplierForm({...supplierForm,phone:e.target.value})}/><label className="field-label">ADDRESS</label><input className="form-input" value={supplierForm.address} onChange={e=>setSupplierForm({...supplierForm,address:e.target.value})}/><button className="primary-btn full-btn" onClick={addSupplier}>Save supplier</button></>}
+    {modal&&<div className="modal-backdrop" onClick={()=>setModal("")}><div className="modal" onClick={e=>e.stopPropagation()}><div className="modal-title"><div><h2>{modal==="customer-edit"?"Edit customer":modal==="customer"||modal==="customer-billing"?"Add customer":modal==="supplier-edit"?"Edit supplier":modal==="supplier"?"Add supplier":"Record a purchase"}</h2><p>Enter the details below to continue</p></div><button type="button" onClick={()=>setModal("")}>×</button></div>
+      {(modal==="customer"||modal==="customer-billing"||modal==="customer-edit")&&<><label className="field-label" htmlFor="customer-name">CUSTOMER NAME</label><input id="customer-name" className="form-input" required maxLength={120} value={customerForm.name} onChange={e=>setCustomerForm({...customerForm,name:e.target.value})}/><label className="field-label" htmlFor="customer-phone">PHONE</label><input id="customer-phone" className="form-input" type="tel" maxLength={30} value={customerForm.phone} onChange={e=>setCustomerForm({...customerForm,phone:e.target.value})}/><label className="field-label" htmlFor="customer-address">FULL ADDRESS</label><textarea id="customer-address" className="form-input" rows={2} maxLength={500} value={customerForm.address} onChange={e=>setCustomerForm({...customerForm,address:e.target.value})}/><label className="field-label" htmlFor="customer-gstin">GST NUMBER (OPTIONAL)</label><input id="customer-gstin" className="form-input" maxLength={15} autoCapitalize="characters" value={customerForm.gst_number} onChange={e=>setCustomerForm({...customerForm,gst_number:e.target.value})}/><button className="primary-btn full-btn" type="button" onClick={()=>void addCustomer()}>{modal==="customer-edit"?"Save changes":"Save customer"}</button></>}
+      {(modal==="supplier"||modal==="supplier-edit")&&<><label className="field-label" htmlFor="supplier-name">SUPPLIER NAME</label><input id="supplier-name" className="form-input" required maxLength={120} value={supplierForm.name} onChange={e=>setSupplierForm({...supplierForm,name:e.target.value})}/><label className="field-label" htmlFor="supplier-phone">PHONE</label><input id="supplier-phone" className="form-input" type="tel" maxLength={30} value={supplierForm.phone} onChange={e=>setSupplierForm({...supplierForm,phone:e.target.value})}/><label className="field-label" htmlFor="supplier-address">FULL ADDRESS</label><textarea id="supplier-address" className="form-input" rows={2} maxLength={500} value={supplierForm.address} onChange={e=>setSupplierForm({...supplierForm,address:e.target.value})}/><label className="field-label" htmlFor="supplier-gstin">GST NUMBER (OPTIONAL)</label><input id="supplier-gstin" className="form-input" maxLength={15} autoCapitalize="characters" value={supplierForm.gst_number} onChange={e=>setSupplierForm({...supplierForm,gst_number:e.target.value})}/><button className="primary-btn full-btn" type="button" onClick={()=>void addSupplier()}>{modal==="supplier-edit"?"Save changes":"Save supplier"}</button></>}
       {modal==="purchase"&&<><label className="field-label">SUPPLIER</label><input className="form-input" list="supplier-list" value={purchaseForm.supplier_name} onChange={e=>setPurchaseForm({...purchaseForm,supplier_name:e.target.value})}/><datalist id="supplier-list">{suppliers.map(s=><option key={s.id} value={s.name}/>)}</datalist><label className="field-label">ITEM NAME</label><input className="form-input" value={purchaseForm.product_name} onChange={e=>setPurchaseForm({...purchaseForm,product_name:e.target.value})}/><div className="settings-two"><div><label className="field-label">CATEGORY</label><select className="form-input" value={purchaseForm.category} onChange={e=>setPurchaseForm({...purchaseForm,category:e.target.value})}><option>Gold</option><option>Silver</option></select></div><div><label className="field-label">PURITY</label><input className="form-input" value={purchaseForm.purity} onChange={e=>setPurchaseForm({...purchaseForm,purity:e.target.value})}/></div></div><div className="settings-two"><div><label className="field-label">GROSS WEIGHT</label><input className="form-input" type="number" value={purchaseForm.gross_weight} onChange={e=>setPurchaseForm({...purchaseForm,gross_weight:e.target.value})}/></div><div><label className="field-label">NET WEIGHT</label><input className="form-input" type="number" value={purchaseForm.net_weight} onChange={e=>setPurchaseForm({...purchaseForm,net_weight:e.target.value})}/></div></div><label className="field-label">PURCHASE TOTAL (₹)</label><input className="form-input" type="number" value={purchaseForm.total} onChange={e=>setPurchaseForm({...purchaseForm,total:e.target.value})}/><button className="primary-btn full-btn" onClick={savePurchase}>Save purchase · update stock</button></>}
     </div></div>}
     <div className="print-document"><InvoicePrint sale={printableSale} settings={settings} cart={cart} customer={customer} customerAddress={printableCustomerAddress} total={total} subtotal={subtotal} tax={tax} taxRate={taxRateValue} discount={Number(discount)}/></div>
@@ -1695,7 +1880,7 @@ export default function Home() {
 
 function Metric({title,value,change,sub,tone,icon}:{title:string;value:string;change:string;sub:string;tone:string;icon:string}) { return <div className="metric-card"><div className="metric-top"><span>{title}</span><i>{icon}</i></div><div className="metric-value">{value}</div><div className="metric-foot"><span className={`metric-change ${tone}`}>{change}</span><span>{sub}</span></div><div className="metric-spark"><span/></div></div>; }
 function ModuleHead({title,desc,action,onAction}:{title:string;desc:string;action?:string;onAction?:()=>void}) { return <div className="panel-head module-heading"><div><h2>{title}</h2><p>{desc}</p></div>{action&&<button className={action.startsWith("＋")?"primary-btn":"secondary-btn"} onClick={onAction}>{action}</button>}</div>; }
-function EmptyModule({message,action,onAction}:{message:string;action:string;onAction:()=>void}) { return <div className="empty-block"><div>◇</div><p>{message}</p><button className="text-btn" onClick={onAction}>{action} →</button></div>; }
+function EmptyModule({message,action,onAction}:{message:string;action?:string;onAction?:()=>void}) { return <div className="empty-block"><div>◇</div><p>{message}</p>{action&&onAction&&<button className="text-btn" onClick={onAction}>{action} →</button>}</div>; }
 function ReportCard({icon,title,desc,action,onClick}:{icon:string;title:string;desc:string;action:string;onClick:()=>void}) { return <div className="report-card"><div className="report-icon">{icon}</div><b>{title}</b><p>{desc}</p><button className="text-btn" onClick={onClick}>{action} ↓</button></div>; }
 function downloadCsv(name:string,headers:string[],rows:unknown[][]) { const csv=[headers,...rows].map(row=>row.map(x=>`"${String(x??"").replaceAll('"','""')}"`).join(",")).join("\n"); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));a.download=name;a.click();URL.revokeObjectURL(a.href); }
 function InvoicePrint({sale,settings,cart,customer,customerAddress,total,subtotal,tax,taxRate,discount}:{sale:Sale|undefined;settings:{gst:string;phone:string};cart:Item[];customer:string;customerAddress:string;total:number;subtotal:number;tax:number;taxRate:number;discount:number}) {
