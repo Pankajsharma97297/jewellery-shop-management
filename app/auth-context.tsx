@@ -360,7 +360,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         sessionErrorMessage = err instanceof Error ? err.message : "Network request failed";
       }
 
-      if (!initialUser && (typeof navigator === "undefined" || !navigator.onLine || /fetch|network|timeout/i.test(sessionErrorMessage))) {
+      if (!initialUser && (typeof navigator === "undefined" || !navigator.onLine || /fetch|network|timeout|connect|load failed|offline/i.test(sessionErrorMessage))) {
         initialUser = await tryRestoreOfflineUser();
         if (!mounted) return;
       }
@@ -445,16 +445,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!offlineAuthorization || offlineAuthorizationExpiresAt === null) return;
-    const timer = window.setTimeout(() => {
-      verifiedUserIdRef.current = null;
-      offlineAuthorizationRef.current = false;
-      setOfflineAuthorization(false);
-      setOfflineAuthorizationExpiresAt(null);
-      setShopRole("");
-      setShopPermissions([]);
-      setShopAccess("error");
-      setShopAccessError("Offline authorization expired. Reconnect and verify shop access to continue.");
-    }, Math.max(0, offlineAuthorizationExpiresAt - Date.now()));
+    // Clamp timer chunks below Chromium/Node's 32-bit signed setTimeout limit (~24.8 days),
+    // otherwise a 30-day delay overflows and fires immediately after 1ms.
+    const MAX_TIMER_CHUNK_MS = 24 * 60 * 60 * 1000;
+    let timer = 0;
+
+    const scheduleExpiryCheck = () => {
+      const remaining = offlineAuthorizationExpiresAt - Date.now();
+      if (remaining <= 0) {
+        verifiedUserIdRef.current = null;
+        offlineAuthorizationRef.current = false;
+        setOfflineAuthorization(false);
+        setOfflineAuthorizationExpiresAt(null);
+        setShopRole("");
+        setShopPermissions([]);
+        setShopAccess("error");
+        setShopAccessError("Offline authorization expired. Reconnect and verify shop access to continue.");
+        return;
+      }
+      timer = window.setTimeout(
+        scheduleExpiryCheck,
+        Math.min(remaining, MAX_TIMER_CHUNK_MS),
+      );
+    };
+
+    scheduleExpiryCheck();
     return () => window.clearTimeout(timer);
   }, [offlineAuthorization, offlineAuthorizationExpiresAt]);
 
