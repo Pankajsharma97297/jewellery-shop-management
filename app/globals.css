@@ -482,11 +482,11 @@
 .paper-table th:nth-child(9){width:13%}
 .paper-item-row{height:1px}
 .paper-filler-row{height:100%}
-.paper-subtotal-row td{height:1px;vertical-align:bottom;padding-top:1mm;padding-bottom:1mm;font-size:6.2pt;border-bottom:1px solid #3f3b31}
+.paper-subtotal-row td{height:1px;vertical-align:bottom;padding-top:1mm;padding-bottom:1mm;font-size:6.2pt;border-bottom:0}
 .paper-table td.num{text-align:right}
 .paper-table td small{display:block;margin-top:0.4mm;font-size:5.8pt;line-height:1.2;color:#3d372b}
 .paper-empty-cell{text-align:center;color:#685d43;padding:4mm 0!important}
-.paper-footer{display:grid;grid-template-columns:1fr 48%;min-height:28mm;border:1px solid #3f3b31;border-top:0;background:rgba(255,253,235,0.8)}
+.paper-footer{display:grid;grid-template-columns:1fr 48%;min-height:28mm;border:1px solid #3f3b31;background:rgba(255,253,235,0.8)}
 .paper-words{align-self:stretch;padding:1.5mm 2mm;border-right:1px solid #3f3b31;display:flex;flex-direction:column;justify-content:space-between;font-size:6.4pt;line-height:1.35}
 .paper-pay-lines{display:flex;flex-direction:column;gap:0.5mm;margin-top:1.5mm;font-size:6.4pt}
 .paper-totals{border:0;background:transparent}

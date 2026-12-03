@@ -13,9 +13,12 @@ import {
 import { createBrowserClient } from "@supabase/ssr";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import {
+  clearOfflineActiveUserId,
+  getOfflineActiveUserId,
   OFFLINE_ACCESS_MAX_AGE_MS,
   readOfflineAuthorization,
   saveOfflineAuthorization,
+  setOfflineActiveUserId,
 } from "./offline-store";
 
 export const AVAILABLE_SHOP_PERMISSIONS = [
@@ -82,6 +85,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const verifiedUserIdRef = useRef<string | null>(null);
   const inFlightVerifyRef = useRef<{ userId: string; promise: Promise<void> } | null>(null);
   const activeUserIdRef = useRef<string | null>(null);
+  const explicitSignOutRef = useRef(false);
 
   const resetMembershipState = useCallback(() => {
     verifiedUserIdRef.current = null;
@@ -274,6 +278,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           "";
 
         verifiedUserIdRef.current = user.id;
+        setOfflineActiveUserId(user.id);
         setShopRole(role);
         setShopMemberName(memberFullName);
         setShopPermissions(resolvedPermissions);
@@ -286,6 +291,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await saveOfflineAuthorization({
             userId: user.id,
             role,
+            email: user.email ?? undefined,
             fullName: memberFullName,
             permissions: resolvedPermissions,
           });
@@ -320,19 +326,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let mounted = true;
     const client = createBrowserClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
 
+    const tryRestoreOfflineUser = async (): Promise<User | null> => {
+      if (explicitSignOutRef.current) return null;
+      const savedUserId = getOfflineActiveUserId();
+      if (!savedUserId) return null;
+      try {
+        const workspace = await readOfflineAuthorization(savedUserId);
+        if (!workspace) return null;
+        return {
+          id: workspace.userId,
+          email: workspace.email ?? "",
+          app_metadata: {},
+          user_metadata: { full_name: workspace.fullName ?? "" },
+          aud: "authenticated",
+          created_at: new Date(workspace.authorizationVerifiedAt).toISOString(),
+        } as User;
+      } catch {
+        return null;
+      }
+    };
+
     const bootstrapSession = async () => {
       setDb(client);
-      const { data, error } = await client.auth.getSession();
-      if (!mounted) return;
+      let initialUser: User | null = null;
+      let sessionErrorMessage = "";
+      try {
+        const { data, error } = await client.auth.getSession();
+        if (!mounted) return;
+        if (error) sessionErrorMessage = error.message;
+        else initialUser = data.session?.user ?? null;
+      } catch (err) {
+        if (!mounted) return;
+        sessionErrorMessage = err instanceof Error ? err.message : "Network request failed";
+      }
 
-      if (error) {
+      if (!initialUser && (typeof navigator === "undefined" || !navigator.onLine || /fetch|network|timeout/i.test(sessionErrorMessage))) {
+        initialUser = await tryRestoreOfflineUser();
+        if (!mounted) return;
+      }
+
+      if (!initialUser) {
         setAuthUser(null);
         resetMembershipState();
         setAuthLoading(false);
         return;
       }
 
-      const initialUser = data.session?.user ?? null;
       setAuthUser(initialUser);
       setAuthLoading(false);
       await verifyMembership(client, initialUser, false);
@@ -351,6 +390,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       const nextUser = session?.user ?? null;
+      if ((event === "SIGNED_OUT" || !nextUser) && !explicitSignOutRef.current && typeof navigator !== "undefined" && !navigator.onLine) {
+        void tryRestoreOfflineUser().then((offlineUser) => {
+          if (!mounted || !offlineUser) return;
+          setAuthUser(offlineUser);
+          setAuthLoading(false);
+          void applyOfflineAuthorization(offlineUser, "Offline mode.");
+        });
+        return;
+      }
+
+      if (nextUser) {
+        explicitSignOutRef.current = false;
+      }
       setAuthUser((current) =>
         current?.id === nextUser?.id && current?.email === nextUser?.email ? current : nextUser
       );
@@ -371,13 +423,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       mounted = false;
       subscription.unsubscribe();
     };
-  }, [resetMembershipState, verifyMembership]);
+  }, [applyOfflineAuthorization, resetMembershipState, verifyMembership]);
 
   useEffect(() => {
     if (!db || !authUser) return;
     const handleOnline = () => {
       verifiedUserIdRef.current = null;
-      void verifyMembership(db, authUser, true);
+      void (async () => {
+        try {
+          const { data } = await db.auth.getSession();
+          const activeUser = data.session?.user ?? authUser;
+          await verifyMembership(db, activeUser, true);
+        } catch {
+          await verifyMembership(db, authUser, true);
+        }
+      })();
     };
     window.addEventListener("online", handleOnline);
     return () => window.removeEventListener("online", handleOnline);
@@ -457,12 +517,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signOut = useCallback(async () => {
+    explicitSignOutRef.current = true;
+    clearOfflineActiveUserId();
     if (!db) return;
     const { error } = await db.auth.signOut();
-    if (error) {
+    if (error && navigator.onLine) {
       setShopAccessError(`Sign out failed: ${error.message}`);
+    } else {
+      setAuthUser(null);
+      activeUserIdRef.current = null;
+      resetMembershipState();
     }
-  }, [db]);
+  }, [db, resetMembershipState]);
 
   const revalidateAccess = useCallback(async () => {
     if (!db) return;

@@ -69,6 +69,43 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+self.addEventListener("message", (event) => {
+  const payload = event.data;
+  if (!payload || payload.type !== "CACHE_URLS" || !Array.isArray(payload.urls)) return;
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(STATIC_CACHE);
+      const uniqueUrls = [...new Set(payload.urls)].filter((rawUrl) => {
+        try {
+          const parsed = new URL(String(rawUrl), self.location.origin);
+          return (
+            parsed.origin === self.location.origin &&
+            (parsed.pathname === APP_SHELL_URL ||
+              parsed.pathname.startsWith("/_next/static/") ||
+              parsed.pathname === "/_next/image")
+          );
+        } catch {
+          return false;
+        }
+      });
+      await Promise.all(
+        uniqueUrls.map(async (assetUrl) => {
+          try {
+            const existing = await cache.match(assetUrl);
+            if (existing) return;
+            const response = await fetch(assetUrl);
+            if (response.ok && (response.type === "basic" || response.type === "cors")) {
+              await cache.put(assetUrl, response.clone());
+            }
+          } catch {
+            // Ignore failed background precache attempts.
+          }
+        }),
+      );
+    })(),
+  );
+});
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;

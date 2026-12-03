@@ -23,6 +23,7 @@ export type OfflineOperation = {
 export type OfflineWorkspace = {
   userId: string;
   role: OfflineRole;
+  email?: string;
   fullName?: string;
   permissions: string[];
   authorizationVerifiedAt: number;
@@ -42,6 +43,34 @@ export type OfflineWorkspaceData = Pick<
 
 export const OFFLINE_ACCESS_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const OFFLINE_QUEUE_CHANGE_EVENT = "naveen-offline-queue-change";
+const OFFLINE_ACTIVE_USER_KEY = "naveen-offline-user-id";
+
+export function setOfflineActiveUserId(userId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(OFFLINE_ACTIVE_USER_KEY, userId);
+  } catch {
+    // Ignore storage quota errors.
+  }
+}
+
+export function getOfflineActiveUserId(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(OFFLINE_ACTIVE_USER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function clearOfflineActiveUserId(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(OFFLINE_ACTIVE_USER_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
 
 export function createOfflineOperation(
   userId: string,
@@ -173,6 +202,7 @@ function notifyQueueChanged(userId: string): void {
 export async function saveOfflineAuthorization(input: {
   userId: string;
   role: OfflineRole;
+  email?: string;
   fullName?: string;
   permissions: string[];
   verifiedAt?: number;
@@ -188,6 +218,7 @@ export async function saveOfflineAuthorization(input: {
   store.put({
     userId: input.userId,
     role: input.role,
+    email: input.email ?? current?.email,
     fullName: input.fullName ?? current?.fullName,
     permissions: input.permissions,
     authorizationVerifiedAt: input.verifiedAt ?? Date.now(),
