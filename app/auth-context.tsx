@@ -48,6 +48,7 @@ type AuthContextValue = {
   shopAccess: ShopAccessStatus;
   shopAccessError: string;
   shopRole: ShopRole;
+  shopMemberName: string;
   shopPermissions: string[];
   offlineAuthorization: boolean;
   signIn: (email: string, password: string) => Promise<AuthActionResult>;
@@ -69,6 +70,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [shopAccess, setShopAccess] = useState<ShopAccessStatus>("checking");
   const [shopAccessError, setShopAccessError] = useState("");
   const [shopRole, setShopRole] = useState<ShopRole>("");
+  const [shopMemberName, setShopMemberName] = useState("");
   const [shopPermissions, setShopPermissions] = useState<string[]>([]);
   const [offlineAuthorization, setOfflineAuthorization] = useState(false);
   const [offlineAuthorizationExpiresAt, setOfflineAuthorizationExpiresAt] =
@@ -85,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     verifiedUserIdRef.current = null;
     inFlightVerifyRef.current = null;
     setShopRole("");
+    setShopMemberName("");
     setShopPermissions([]);
     setShopAccess("checking");
     setShopAccessError("");
@@ -113,6 +116,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         verifiedUserIdRef.current = null;
         setShopRole(workspace.role);
+        setShopMemberName(
+          workspace.fullName?.trim() ||
+            (typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "") ||
+            user.email?.split("@")[0] ||
+            "",
+        );
         setShopPermissions(workspace.permissions);
         setShopAccess("allowed");
         setShopAccessError("");
@@ -165,11 +174,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       const promise = (async () => {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          await applyOfflineAuthorization(user, "Offline mode.");
+          return;
+        }
         let membershipResult;
         try {
           membershipResult = await client
             .from("shop_members")
-            .select("role,status,permissions")
+            .select("role,status,permissions,full_name")
             .eq("user_id", user.id)
             .maybeSingle();
         } catch (error) {
@@ -254,8 +267,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const resolvedPermissions =
           role === "owner" ? [...AVAILABLE_SHOP_PERMISSIONS] : savedPermissions;
 
+        const memberFullName =
+          (typeof membershipResult.data.full_name === "string" ? membershipResult.data.full_name.trim() : "") ||
+          (typeof user.user_metadata?.full_name === "string" ? user.user_metadata.full_name.trim() : "") ||
+          user.email?.split("@")[0] ||
+          "";
+
         verifiedUserIdRef.current = user.id;
         setShopRole(role);
+        setShopMemberName(memberFullName);
         setShopPermissions(resolvedPermissions);
         setShopAccess("allowed");
         setShopAccessError("");
@@ -266,6 +286,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await saveOfflineAuthorization({
             userId: user.id,
             role,
+            fullName: memberFullName,
             permissions: resolvedPermissions,
           });
         } catch (error) {
@@ -465,6 +486,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       shopAccess,
       shopAccessError,
       shopRole,
+      shopMemberName,
       shopPermissions,
       offlineAuthorization,
       signIn,
@@ -479,6 +501,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       shopAccess,
       shopAccessError,
       shopRole,
+      shopMemberName,
       shopPermissions,
       offlineAuthorization,
       signIn,

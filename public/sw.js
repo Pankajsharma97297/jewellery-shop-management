@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "naveen-jewellers";
-const STATIC_CACHE = `${CACHE_PREFIX}-static-v1`;
+const STATIC_CACHE = `${CACHE_PREFIX}-static-v2`;
 const PRODUCT_IMAGE_CACHE = `${CACHE_PREFIX}-product-images-v2`;
 const PRODUCT_IMAGE_TIMESTAMP_CACHE = `${CACHE_PREFIX}-product-image-times-v2`;
 const PRODUCT_IMAGE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -11,6 +11,7 @@ const PRECACHE_URLS = [
   OFFLINE_URL,
   "/manifest.webmanifest",
   "/naveen-jewellers-logo.png",
+  "/naveen-jewellers-invoice-template.jpg",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
 ];
@@ -193,31 +194,32 @@ self.addEventListener("fetch", (event) => {
   const isBrandAsset =
     url.pathname === "/manifest.webmanifest" ||
     url.pathname === "/naveen-jewellers-logo.png" ||
+    url.pathname === "/naveen-jewellers-invoice-template.jpg" ||
     url.pathname === "/icons/icon-192.png" ||
     url.pathname === "/icons/icon-512.png";
-  const isNextStaticAsset = url.pathname.startsWith("/_next/static/");
+  const isNextStaticAsset =
+    url.pathname.startsWith("/_next/static/") ||
+    url.pathname === "/_next/image";
   if (!isBrandAsset && !isNextStaticAsset) return;
 
   event.respondWith(
     (async () => {
       const cache = await caches.open(STATIC_CACHE);
       const cachedResponse = await cache.match(request);
-      if (cachedResponse) return cachedResponse;
 
-      const response = await fetch(request);
-      const isImmutableNextAsset =
-        isNextStaticAsset &&
-        /\bimmutable\b/i.test(response.headers.get("cache-control") || "");
-
-      if (
-        response.ok &&
-        response.type === "basic" &&
-        (isBrandAsset || isImmutableNextAsset)
-      ) {
-        await cache.put(request, response.clone());
+      if (cachedResponse && (isBrandAsset || url.pathname === "/_next/image" || /\bimmutable\b/i.test(cachedResponse.headers.get("cache-control") || ""))) {
+        return cachedResponse;
       }
 
-      return response;
+      try {
+        const response = await fetch(request);
+        if (response.ok && response.type === "basic") {
+          await cache.put(request, response.clone());
+        }
+        return response;
+      } catch {
+        return cachedResponse || Response.error();
+      }
     })(),
   );
 });

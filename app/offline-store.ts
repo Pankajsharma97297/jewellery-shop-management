@@ -23,6 +23,7 @@ export type OfflineOperation = {
 export type OfflineWorkspace = {
   userId: string;
   role: OfflineRole;
+  fullName?: string;
   permissions: string[];
   authorizationVerifiedAt: number;
   dataCachedAt: number | null;
@@ -39,7 +40,7 @@ export type OfflineWorkspaceData = Pick<
   "sales" | "products" | "customers" | "suppliers" | "purchases"
 >;
 
-export const OFFLINE_ACCESS_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const OFFLINE_ACCESS_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const OFFLINE_QUEUE_CHANGE_EVENT = "naveen-offline-queue-change";
 
 export function createOfflineOperation(
@@ -172,6 +173,7 @@ function notifyQueueChanged(userId: string): void {
 export async function saveOfflineAuthorization(input: {
   userId: string;
   role: OfflineRole;
+  fullName?: string;
   permissions: string[];
   verifiedAt?: number;
 }): Promise<void> {
@@ -186,6 +188,7 @@ export async function saveOfflineAuthorization(input: {
   store.put({
     userId: input.userId,
     role: input.role,
+    fullName: input.fullName ?? current?.fullName,
     permissions: input.permissions,
     authorizationVerifiedAt: input.verifiedAt ?? Date.now(),
     dataCachedAt: current?.dataCachedAt ?? null,

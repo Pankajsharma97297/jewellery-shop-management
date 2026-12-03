@@ -3,6 +3,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import ProductImage from "./product-image";
+import { UI_TEXT, type Language } from "./i18n";
 import {
   createOfflineOperation,
   enqueueOfflineOperations,
@@ -29,6 +30,7 @@ type ProductsSectionProps = {
   db: SupabaseClient | null;
   authUserId: string | null;
   online: boolean;
+  lang?: Language;
   offlineOperations: OfflineOperation[];
   products: ProductRecord[];
   defaultGst: string;
@@ -55,6 +57,32 @@ function validateProductImage(file: File): string | null {
   if (!allowedTypes.includes(file.type)) return "Choose a JPG, PNG, WebP, or AVIF image.";
   if (file.size > 5 * 1024 * 1024) return "Product images must be 5 MB or smaller.";
   return null;
+}
+
+async function fileToCompactDataUrl(file: File): Promise<string> {
+  const rawUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.readAsDataURL(file);
+  });
+  if (typeof document === "undefined") return rawUrl;
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const maxDim = 480;
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return resolve(rawUrl);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", 0.78));
+    };
+    img.onerror = () => resolve(rawUrl);
+    img.src = rawUrl;
+  });
 }
 
 const money = (value: number) =>
@@ -376,6 +404,7 @@ export default function ProductsSection({
   db,
   authUserId,
   online,
+  lang = "hi",
   offlineOperations,
   products,
   defaultGst,
@@ -384,6 +413,7 @@ export default function ProductsSection({
   onNotice,
   onSessionExpired,
 }: ProductsSectionProps) {
+  const t = UI_TEXT[lang];
   const [searchTerm, setSearchTerm] = useState("");
   const [showArchivedProducts, setShowArchivedProducts] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
@@ -623,18 +653,19 @@ export default function ProductsSection({
         setBatchError("The signed-in shop account is unavailable. Products were not saved.");
         return;
       }
-      if (Object.keys(draftImages).length > 0) {
-        setBatchError("Product image uploads need an internet connection. Remove the selected images before saving offline.");
-        return;
-      }
       savingBatchRef.current = true;
       setSavingBatch(true);
       try {
         const offlineProducts: ProductRecord[] = [];
         const operations: OfflineOperation[] = [];
-        for (const payload of validPayloads) {
+        for (let index = 0; index < validPayloads.length; index += 1) {
+          const payload = validPayloads[index];
+          const draft = drafts[index];
+          const file = draftImages[draft.clientId];
+          const imageUrl = file ? await fileToCompactDataUrl(file) : payload.image_url;
           const product: ProductRecord = {
             ...payload,
+            image_url: imageUrl,
             id: crypto.randomUUID(),
             stock_qty: 0,
           };
@@ -835,10 +866,6 @@ export default function ProductsSection({
         setEditSubmitError("The signed-in shop account is unavailable. Changes were not saved.");
         return;
       }
-      if (editImage) {
-        setEditSubmitError("Product image uploads need an internet connection. Remove the selected image before saving offline.");
-        return;
-      }
       if (
         offlineOperations.some(
           (operation) =>
@@ -854,6 +881,8 @@ export default function ProductsSection({
       setSavingEdit(true);
       savingEditRef.current = true;
       try {
+        const offlineImageUrl = editImage ? await fileToCompactDataUrl(editImage) : validation.payload.image_url;
+        const offlinePayload = { ...validation.payload, image_url: offlineImageUrl };
         const expected = {
           name: editingProduct.name,
           product_type: editingProduct.product_type,
@@ -870,14 +899,14 @@ export default function ProductsSection({
         const operation = createOfflineOperation(
           authUserId,
           "product.update",
-          { id: editingProduct.id, ...validation.payload, expected },
+          { id: editingProduct.id, ...offlinePayload, expected },
           pendingProductDependencies(offlineOperations, editingProduct.id),
         );
         await enqueueOfflineOperations([operation]);
         onOfflineOperationsApplied([operation.id]);
         const updatedProduct = {
           ...editingProduct,
-          ...validation.payload,
+          ...offlinePayload,
           updated_at: new Date().toISOString(),
         };
         onProductsChange(
@@ -1163,8 +1192,8 @@ export default function ProductsSection({
     <section className="panel module-panel products-panel">
       <div className="panel-head module-heading">
         <div>
-          <h2>Products</h2>
-          <p>Gold, silver and jewellery stock on hand</p>
+          <h2>{t.productsTitle}</h2>
+          <p>{t.productsDesc}</p>
         </div>
         {showAddForm ? (
           <button
@@ -1173,11 +1202,11 @@ export default function ProductsSection({
             disabled={savingBatch}
             onClick={closeAddForm}
           >
-            Cancel
+            {t.cancel}
           </button>
         ) : (
           <button type="button" className="primary-btn" onClick={openAddForm}>
-            <span>＋</span> Add Product
+            {t.addProductBtn}
           </button>
         )}
       </div>
@@ -1185,20 +1214,20 @@ export default function ProductsSection({
       {lowStockProducts.length > 0 && (
         <div className="product-banner product-banner-warning" role="status">
           <span>
-            Low stock: {lowStockProducts.length} product{lowStockProducts.length === 1 ? "" : "s"} at or below its configured minimum.
+            {t.lowStockWarning} {lowStockProducts.length} {t.productsAtMin}
           </span>
           <button type="button" className="text-btn" onClick={() => setSearchTerm("")}>
-            View inventory
+            {t.viewInventory}
           </button>
         </div>
       )}
 
       <div className="product-report-actions">
         <button type="button" className="secondary-btn" onClick={exportStockReport}>
-          Download Stock Report
+          {t.downloadStockReport}
         </button>
         <button type="button" className="secondary-btn" onClick={() => void openStockReport()}>
-          Stock Movement History
+          {t.stockMovementHistory}
         </button>
       </div>
 
@@ -1283,7 +1312,7 @@ export default function ProductsSection({
               disabled={savingBatch}
               onClick={addAnotherProduct}
             >
-              + Add Another Product
+              {t.addAnotherProduct}
             </button>
             <div className="product-batch-submit-group">
               <button
@@ -1292,12 +1321,12 @@ export default function ProductsSection({
                 disabled={savingBatch}
                 onClick={closeAddForm}
               >
-                Cancel
+                {t.cancel}
               </button>
               <button type="submit" className="primary-btn" disabled={savingBatch}>
                 {savingBatch
-                  ? `Saving ${drafts.length} ${drafts.length === 1 ? "Product" : "Products"}…`
-                  : "Save All Products"}
+                  ? `${t.loading}`
+                  : t.saveAllProducts}
               </button>
             </div>
           </div>
@@ -1308,7 +1337,7 @@ export default function ProductsSection({
         <input
           className="search-input module-search"
           type="search"
-          placeholder="⌕  Search products by type, name, category, or purity"
+          placeholder={t.searchProductsPlaceholder}
           value={searchTerm}
           onChange={(event) => setSearchTerm(event.target.value)}
         />
@@ -1378,7 +1407,7 @@ export default function ProductsSection({
                       className="text-btn"
                       onClick={() => void setProductAvailability(product, true)}
                     >
-                      Restore
+                      {t.restoreBtn}
                     </button>
                   ) : (
                     <>
@@ -1388,7 +1417,7 @@ export default function ProductsSection({
                         title={`Adjust stock for ${product.name}`}
                         onClick={() => openStockAdjustment(product)}
                       >
-                        Stock
+                        {t.stockAdjustBtn}
                       </button>
                       <button
                         type="button"
@@ -1404,7 +1433,7 @@ export default function ProductsSection({
                         className="text-btn danger-text"
                         onClick={() => void setProductAvailability(product, false)}
                       >
-                        Delete
+                        {t.delete}
                       </button>
                     </>
                   )}
@@ -1470,10 +1499,10 @@ export default function ProductsSection({
                   disabled={savingEdit}
                   onClick={closeEditModal}
                 >
-                  Cancel
+                  {t.cancel}
                 </button>
                 <button type="submit" className="primary-btn" disabled={savingEdit}>
-                  {savingEdit ? "Saving changes…" : "Save changes"}
+                  {savingEdit ? t.loading : t.saveChanges}
                 </button>
               </div>
             </form>

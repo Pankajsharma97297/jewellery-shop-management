@@ -34,7 +34,7 @@ function recordSaleStock(data: OfflineWorkspaceData, operation: OfflineOperation
   if (!Array.isArray(items)) return data;
   const decrements = new Map<string, number>();
   for (const item of items) {
-    if (!isRow(item) || typeof item.product_id !== "string") continue;
+    if (!isRow(item) || typeof item.product_id !== "string" || !item.product_id || item.is_custom === true) continue;
     const quantity = Number(item.qty);
     if (Number.isInteger(quantity) && quantity > 0) {
       decrements.set(

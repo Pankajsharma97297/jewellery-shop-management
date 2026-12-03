@@ -11,6 +11,7 @@ function registerServiceWorker(): Promise<ServiceWorkerRegistration> {
       const existing = await navigator.serviceWorker.getRegistration("/");
 
       if (existing?.active?.scriptURL === serviceWorkerUrl.href) {
+        void existing.update().catch(() => {});
         return existing;
       }
 
