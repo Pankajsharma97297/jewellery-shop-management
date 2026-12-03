@@ -182,7 +182,17 @@ export default function BillingCounter(p: {
   const [editingItemIndex, setEditingItemIndex] = useState<number | null>(null);
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [customForm, setCustomForm] = useState(emptyCustomForm);
+  const [customerMissingError, setCustomerMissingError] = useState(false);
   const discountInputRef = useRef<HTMLInputElement | null>(null);
+  const customerSelectRef = useRef<HTMLSelectElement | null>(null);
+  const showCustomerError = customerMissingError && !p.customerId;
+
+  const promptCustomerSelection = () => {
+    setCustomerMissingError(true);
+    customerSelectRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    customerSelectRef.current?.focus();
+    p.onNotice(t.selectCustomerError);
+  };
 
   const edit = () => {
     if (!p.items[selected])
@@ -677,16 +687,22 @@ export default function BillingCounter(p: {
               </span>
               <span>{p.currentDate?.toLocaleDateString("en-IN")}</span>
             </div>
-            <div className="preview-customer">
-              <label>{t.previewCustomerLabel}</label>
+            <div className={`preview-customer${showCustomerError ? " preview-customer-required" : ""}`}>
+              <label>
+                {t.previewCustomerLabel} <span className="required-star">*</span>
+              </label>
               <input
                 value={p.query}
                 placeholder={t.searchNameMobilePlaceholder}
                 onChange={(e) => p.setQuery(e.target.value)}
               />
               <select
+                ref={customerSelectRef}
                 value={p.customerId}
-                onChange={(e) => p.selectCustomer(e.target.value)}
+                onChange={(e) => {
+                  p.selectCustomer(e.target.value);
+                  if (e.target.value) setCustomerMissingError(false);
+                }}
               >
                 <option value="">{t.selectCustomerOption}</option>
                 {results.map((c) => (
@@ -704,6 +720,7 @@ export default function BillingCounter(p: {
                       onClick={() => {
                         p.selectCustomer(c.id);
                         p.setQuery("");
+                        setCustomerMissingError(false);
                       }}
                     >
                       {c.name} · {c.phone}
@@ -725,19 +742,29 @@ export default function BillingCounter(p: {
               >
                 {t.addCustomerInline}
               </button>
-              <div>
-                {p.customerId || p.editingInvoice
-                  ? `${p.customerName} · ${p.phone || (lang === "hi" ? "मोबाइल नहीं" : "No mobile")}`
-                  : t.selectCustomerOption}
-                <br />
-                {p.address}
-                {p.gst && (
-                  <>
-                    <br />
-                    GSTIN {p.gst}
-                  </>
-                )}
-              </div>
+              {p.customerId ? (
+                <div>
+                  {`${p.customerName} · ${p.phone || (lang === "hi" ? "मोबाइल नहीं" : "No mobile")}`}
+                  {p.address && (
+                    <>
+                      <br />
+                      {p.address}
+                    </>
+                  )}
+                  {p.gst && (
+                    <>
+                      <br />
+                      GSTIN {p.gst}
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div
+                  className={`customer-required-msg${showCustomerError ? " error" : ""}`}
+                >
+                  {t.customerRequiredHint}
+                </div>
+              )}
             </div>
             <table className="preview-table">
               <thead>
@@ -845,10 +872,34 @@ export default function BillingCounter(p: {
           </label>
         </section>
         <section className="counter-actions">
-          <button type="button" onClick={p.onPrint}>
+          <button
+            type="button"
+            className={!p.customerId ? "needs-customer" : ""}
+            title={!p.customerId ? t.selectCustomerError : ""}
+            onClick={() => {
+              if (!p.customerId) {
+                promptCustomerSelection();
+                return;
+              }
+              p.onPrint();
+            }}
+          >
             ▣<span>{t.printReceiptBtn}</span>
           </button>
-          <button type="button" onClick={p.onSave}>
+          <button
+            type="button"
+            onClick={() => {
+              if (!p.items.length) {
+                p.onSave();
+                return;
+              }
+              if (!p.customerId) {
+                promptCustomerSelection();
+                return;
+              }
+              p.onSave();
+            }}
+          >
             ▤<span>{p.editingInvoice ? t.updateBillBtn : t.saveBillBtn}</span>
           </button>
           <button
@@ -856,6 +907,7 @@ export default function BillingCounter(p: {
             onClick={() => {
               setEditingItemIndex(null);
               setSelected(-1);
+              setCustomerMissingError(false);
               p.setItems([]);
               p.setDiscount(0);
               p.setReceived(0);

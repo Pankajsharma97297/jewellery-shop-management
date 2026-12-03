@@ -220,7 +220,7 @@ export default function Home() {
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<Item[]>([]);
-  const [customer, setCustomer] = useState("Walk-in Customer");
+  const [customer, setCustomer] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [customerAddress, setCustomerAddress] = useState("");
   const [customerGst, setCustomerGst] = useState("");
@@ -889,7 +889,7 @@ export default function Home() {
     setEditingSale(null);
     setPrintSale(null);
     setCart([]);
-    setCustomer("Walk-in Customer");
+    setCustomer("");
     setCustomerId("");
     setCustomerAddress("");
     setCustomerGst("");
@@ -951,7 +951,10 @@ export default function Home() {
     const selectedCustomer = customers.find(
       (candidate) => candidate.id === sale.customer_id,
     );
-    setCustomer(sale.customer_name || "Walk-in Customer");
+    setCustomer(
+      selectedCustomer?.name ??
+        (sale.customer_id && sale.customer_name ? sale.customer_name : ""),
+    );
     setCustomerId(sale.customer_id ?? "");
     setPhone(sale.customer_phone ?? selectedCustomer?.phone ?? "");
     setCustomerAddress(selectedCustomer?.address ?? "");
@@ -986,8 +989,9 @@ export default function Home() {
     flash(`Editing invoice ${sale.invoice_no}`);
   };
   const commitSale = async () => {
-    if (!cart.length) return flash("Add an item before saving the invoice");
-    if (!taxRateIsValid) return flash("Enter a GST rate between 0 and 100.");
+    if (!cart.length) return flash(lang === "hi" ? "बिल सेव करने से पहले कम से कम एक आइटम जोड़ें।" : "Add an item before saving the invoice.");
+    if (!customerId) return flash(t.selectCustomerError);
+    if (!taxRateIsValid) return flash(lang === "hi" ? "0 से 100 के बीच सही GST % डालें।" : "Enter a GST rate between 0 and 100.");
     const invoiceNo =
       editingSale?.invoice_no ??
       `${settings.invoice_prefix}/${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
@@ -1362,7 +1366,7 @@ export default function Home() {
     syncOffline,
   ]);
   const doPrint = (s?: Sale) => { if(s)setPrintSale(s);window.setTimeout(()=>window.print(),80); };
-  const printDraft=()=>{if(!taxRateIsValid)return flash("Enter a GST rate between 0 and 100.");setPrintSale({id:editingSale?.id??"draft",invoice_no:editingSale?.invoice_no??`${settings.invoice_prefix}/DRAFT`,customer_id:customerId||null,customer_name:customer,customer_phone:phone,subtotal,discount:discountAmount,tax,total,received_amount:Math.min(Number(receivedAmount),total),payment_mode:payment,created_at:editingSale?.created_at??new Date().toISOString(),items:cart});window.setTimeout(()=>window.print(),80)};
+  const printDraft=()=>{if(!customerId)return flash(t.selectCustomerError);if(!taxRateIsValid)return flash(lang === "hi" ? "0 से 100 के बीच सही GST % डालें।" : "Enter a GST rate between 0 and 100.");setPrintSale({id:editingSale?.id??"draft",invoice_no:editingSale?.invoice_no??`${settings.invoice_prefix}/DRAFT`,customer_id:customerId,customer_name:customer,customer_phone:phone,subtotal,discount:discountAmount,tax,total,received_amount:Math.min(Number(receivedAmount),total),payment_mode:payment,created_at:editingSale?.created_at??new Date().toISOString(),items:cart});window.setTimeout(()=>window.print(),80)};
   const refreshCustomerList = async (): Promise<string | null> => {
     if (!db) return "Cloud database is not configured.";
     const { data, error } = await db.from("customers").select("*").order("name");
@@ -1530,7 +1534,7 @@ export default function Home() {
     setCustomers((current) => current.filter((customerRecord) => customerRecord.id !== record.id));
     if (customerId === record.id) {
       setCustomerId("");
-      setCustomer("Walk-in Customer");
+      setCustomer("");
       setPhone("");
       setCustomerAddress("");
       setCustomerGst("");
@@ -1915,7 +1919,7 @@ export default function Home() {
           items={cart}
           setItems={setCart}
           customerId={customerId}
-          selectCustomer={(id)=>{const c=customers.find(x=>x.id===id);setCustomerId(c?.id??"");setCustomer(c?.name??"Walk-in Customer");setPhone(c?.phone??"");setCustomerAddress(c?.address??"");setCustomerGst(c?.gst_number??"");setCustomerQuery("")}}
+          selectCustomer={(id)=>{const c=customers.find(x=>x.id===id);setCustomerId(c?.id??"");setCustomer(c?.name??"");setPhone(c?.phone??"");setCustomerAddress(c?.address??"");setCustomerGst(c?.gst_number??"");setCustomerQuery("")}}
           customerName={customer}
           phone={phone}
           address={customerAddress}
@@ -2243,7 +2247,7 @@ function InvoicePrint({
         <div className="paper-meta-box">
           <div className="paper-meta-col">
             <div><span>Doc. No.</span><b>: {printed?.invoice_no || "DRAFT"}</b></div>
-            <div><span>Name</span><b>: {printed?.customer_name || customer || "Walk-in Customer"}</b></div>
+            <div><span>Name</span><b>: {printed?.customer_name || customer || "—"}</b></div>
             <div><span>Address</span><b>: {customerAddress || "—"}</b></div>
             <div><span>State &amp; Code</span><b>: 23 - MADHYA PRADESH</b></div>
             <div><span>Mob.</span><b>: {customerPhone || printed?.customer_phone || "—"}</b></div>

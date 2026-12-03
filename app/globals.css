@@ -368,6 +368,12 @@
 .totals-chip-input i{font-style:normal;font-size:11px;font-weight:700;color:#5a6a82}
 .totals-chip-input input[type="number"]{width:52px;padding:2px 3px;border:0;background:transparent;color:#142848;font-size:12px;font-weight:700;text-align:center;outline:none}
 .totals-gst-chip input[type="number"]{width:42px}
+.required-star{color:#c0392b;font-weight:700}
+.preview-customer-required{padding:8px;border:1.5px solid #d9483b;border-radius:6px;background:#fff7f6;box-shadow:0 0 0 3px rgba(217,72,59,0.12)}
+.preview-customer-required select{border-color:#d9483b!important;background:#fff}
+.customer-required-msg{margin-top:6px;padding:6px 8px;border-radius:5px;background:#fff8e6;border:1px solid #eed7a1;color:#8a5a14;font-size:11px;font-weight:600;line-height:1.35}
+.customer-required-msg.error{background:#fdeceb;border-color:#efb4ae;color:#b42318}
+.counter-actions button.needs-customer{opacity:.82}
 .paper-customer{height:auto;min-height:24mm}
 .status-pill.offline-pending{background:#fff0d6;color:#805600}
 .offline-queue-panel{margin:8px 0;padding:14px 16px;border:1px solid #e8d8ae;border-radius:8px;background:#fffaf0;color:#25364b}
