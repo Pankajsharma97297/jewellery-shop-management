@@ -1945,6 +1945,7 @@ export default function Home() {
           received={receivedAmount}
           setReceived={(value)=>{setReceived(value);setReceivedTouched(true)}}
           invoicePrefix={settings.invoice_prefix}
+          shopGst={settings.gst}
           editingInvoice={editingSale?.invoice_no ?? null}
           onCancelEdit={cancelSaleEdit}
           onNewCustomer={()=>setModal("customer-billing")}
@@ -2207,15 +2208,13 @@ function InvoicePrint({
         src="/naveen-jewellers-invoice-template.jpg"
         alt=""
         aria-hidden="true"
-        width={768}
-        height={1092}
+        width={715}
+        height={1024}
         unoptimized
         loading="eager"
         className="paper-template"
       />
-      <div className="paper-gst">GST NO. {settings.gst}</div>
       {settings.phone.trim() && <div className="paper-contact">☎ {settings.phone}</div>}
-      <div className="paper-date">दिनाँक : {invoiceDate}</div>
       <div className="paper-content">
         <div className="paper-meta-box">
           <div className="paper-meta-col">
@@ -2228,6 +2227,7 @@ function InvoicePrint({
           <div className="paper-meta-col">
             <div><span>Date</span><b>: {invoiceDate}</b></div>
             <div><span>Place Of Supply</span><b>: 23 - M.P.</b></div>
+            <div><span>GSTIN No.</span><b>: {settings.gst.trim() || "—"}</b></div>
             <div><span>Party GSTIN No.</span><b>: {customerGst || "NA"}</b></div>
             <div><span>Payment Mode</span><b>: {printed?.payment_mode || "Cash"}</b></div>
           </div>

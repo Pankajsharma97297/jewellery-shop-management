@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "naveen-jewellers";
-const STATIC_CACHE = `${CACHE_PREFIX}-static-v4`;
+const STATIC_CACHE = `${CACHE_PREFIX}-static-v5`;
 const PRODUCT_IMAGE_CACHE = `${CACHE_PREFIX}-product-images-v2`;
 const PRODUCT_IMAGE_TIMESTAMP_CACHE = `${CACHE_PREFIX}-product-image-times-v2`;
 const PRODUCT_IMAGE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;

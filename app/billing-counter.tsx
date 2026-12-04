@@ -108,6 +108,7 @@ export default function BillingCounter(p: {
   received: number;
   setReceived: (value: number) => void;
   invoicePrefix: string;
+  shopGst?: string;
   editingInvoice: string | null;
   onCancelEdit: () => void;
   onNewCustomer: () => void;
@@ -679,6 +680,7 @@ export default function BillingCounter(p: {
               <strong>नवीन ज्वेलर्स</strong>
               <span>रतलामी सोने, चांदी के फैन्सी आभूषणों के निर्माता एवं विक्रेता</span>
               <small>C1/31 आवास नगर, देवास (म.प्र.)</small>
+              {p.shopGst?.trim() && <small>GST NO. {p.shopGst.trim()}</small>}
             </div>
             <div className="preview-meta">
               <span>

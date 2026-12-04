@@ -460,11 +460,8 @@
 
 .invoice-paper{position:relative;width:148mm;height:210mm;min-height:210mm;margin:0;padding:0;overflow:hidden;border:0;background:#fffef6;print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .paper-template{position:absolute!important;inset:0;width:100%!important;height:100%!important;max-width:none!important;object-fit:fill;z-index:0}
-.paper-gst,.paper-contact,.paper-date{position:absolute;z-index:2;display:flex;align-items:center;white-space:nowrap;font-weight:700;font-family:Arial,Helvetica,"Noto Sans Devanagari",sans-serif}
-.paper-gst{top:21.7%;left:1.2%;width:39%;height:2.9%;background:#ffe600;color:#1b1b1b;font-size:7.6pt;justify-content:flex-start;padding-left:2mm}
-.paper-contact{top:18.3%;left:28%;width:46%;height:2.2%;background:#a60908;color:#fff;font-size:7.5pt;justify-content:center}
-.paper-date{top:21.7%;right:1.2%;width:31%;height:2.9%;background:#ffe600;color:#1b1b1b;font-size:7.6pt;justify-content:flex-end;padding-right:2mm}
-.paper-content{position:absolute;z-index:1;top:25.4%;right:3.8%;bottom:11.4%;left:3.8%;display:flex;flex-direction:column;color:#171512;font-family:Arial,Helvetica,"Noto Sans Devanagari",sans-serif}
+.paper-contact{position:absolute;z-index:2;display:flex;align-items:center;white-space:nowrap;font-weight:700;font-family:Arial,Helvetica,"Noto Sans Devanagari",sans-serif;top:18.3%;left:28%;width:46%;height:2.2%;background:#a60908;color:#fff;font-size:7.5pt;justify-content:center}
+.paper-content{position:absolute;z-index:1;top:23.4%;right:3.8%;bottom:11.4%;left:3.8%;display:flex;flex-direction:column;color:#171512;font-family:Arial,Helvetica,"Noto Sans Devanagari",sans-serif}
 .paper-meta-box{display:grid;grid-template-columns:1.22fr 1fr;gap:2.5mm;padding:1.4mm 2mm;border:1px solid #3f3b31;background:rgba(255,253,235,0.74);font-size:6.6pt;line-height:1.35}
 .paper-meta-col{display:flex;flex-direction:column;gap:0.4mm}
 .paper-meta-col>div{display:grid;grid-template-columns:19mm 1fr;gap:1mm}
