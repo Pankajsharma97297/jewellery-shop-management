@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "naveen-jewellers";
-const STATIC_CACHE = `${CACHE_PREFIX}-static-v3`;
+const STATIC_CACHE = `${CACHE_PREFIX}-static-v4`;
 const PRODUCT_IMAGE_CACHE = `${CACHE_PREFIX}-product-images-v2`;
 const PRODUCT_IMAGE_TIMESTAMP_CACHE = `${CACHE_PREFIX}-product-image-times-v2`;
 const PRODUCT_IMAGE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -10,6 +10,7 @@ const PRECACHE_URLS = [
   APP_SHELL_URL,
   OFFLINE_URL,
   "/manifest.webmanifest",
+  "/njd-logo-icon.png",
   "/naveen-jewellers-logo.png",
   "/naveen-jewellers-invoice-template.jpg",
   "/icons/icon-192.png",
@@ -230,6 +231,7 @@ self.addEventListener("fetch", (event) => {
 
   const isBrandAsset =
     url.pathname === "/manifest.webmanifest" ||
+    url.pathname === "/njd-logo-icon.png" ||
     url.pathname === "/naveen-jewellers-logo.png" ||
     url.pathname === "/naveen-jewellers-invoice-template.jpg" ||
     url.pathname === "/icons/icon-192.png" ||

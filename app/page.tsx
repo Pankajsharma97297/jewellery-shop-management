@@ -2115,42 +2115,15 @@ export default function Home() {
 
 function NjdLogoIcon() {
   return (
-    <svg
+    <Image
+      src="/njd-logo-icon.png"
+      alt=""
+      width={1024}
+      height={792}
       className="njd-logo-icon"
-      viewBox="0 0 64 64"
-      fill="none"
       aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="njdGold" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#fff0a8" />
-          <stop offset="50%" stopColor="#e8b84b" />
-          <stop offset="100%" stopColor="#b87e1e" />
-        </linearGradient>
-      </defs>
-      <polygon
-        points="32,3 58,18 58,46 32,61 6,46 6,18"
-        fill="#4d0d0d"
-        stroke="url(#njdGold)"
-        strokeWidth="3"
-      />
-      <polygon
-        points="24,14 40,14 44,19 32,27 20,19"
-        fill="url(#njdGold)"
-      />
-      <text
-        x="32"
-        y="46"
-        textAnchor="middle"
-        fill="url(#njdGold)"
-        fontFamily="Georgia, serif"
-        fontWeight="700"
-        fontSize="17"
-        letterSpacing="0.5"
-      >
-        NJD
-      </text>
-    </svg>
+      priority
+    />
   );
 }
 
